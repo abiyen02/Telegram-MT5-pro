@@ -1,0 +1,44 @@
+"""
+Constantes globales du projet.
+"""
+
+# Direction des signaux
+DIRECTION_BUY = "BUY"
+DIRECTION_SELL = "SELL"
+VALID_DIRECTIONS = (DIRECTION_BUY, DIRECTION_SELL)
+
+# Types d'ordres MT5
+ORDER_MARKET = "MARKET"
+ORDER_LIMIT = "LIMIT"
+ORDER_STOP = "STOP"
+
+# Statuts d'un signal
+SIGNAL_STATUS_NEW = "NEW"
+SIGNAL_STATUS_PARSED = "PARSED"
+SIGNAL_STATUS_REJECTED = "REJECTED"
+SIGNAL_STATUS_EXECUTED = "EXECUTED"
+SIGNAL_STATUS_EXPIRED = "EXPIRED"
+SIGNAL_STATUS_DUPLICATE = "DUPLICATE"
+
+# Statuts d'une position
+POSITION_STATUS_OPEN = "OPEN"
+POSITION_STATUS_CLOSED_TP = "CLOSED_TP"
+POSITION_STATUS_CLOSED_SL = "CLOSED_SL"
+POSITION_STATUS_CLOSED_MANUAL = "CLOSED_MANUAL"
+POSITION_STATUS_CLOSED_ERROR = "CLOSED_ERROR"
+
+# Magic number du robot (identifie ses ordres dans MT5)
+ROBOT_MAGIC_NUMBER = 20261217
+
+# Préfixe des commentaires MT5
+ROBOT_COMMENT_PREFIX = "TG2MT5_"
+
+# Symboles reconnus comme "or" (pour validation broker)
+GOLD_SYMBOL_ALIASES = {
+    "XAUUSD", "XAUUSD.", "XAUUSDm", "XAUUSDa", "XAUUSDc",
+    "GOLD", "GOLDm", "GOLD.", "GOLDa",
+    "XAUUSD_", "GOLD_",
+}
+
+# Nombre max de TP supportés
+MAX_TP_COUNT = 4
