@@ -1,6 +1,5 @@
 """
-Point d'entrée principal — Phase 1 : Connexion Telegram + surveillance.
-Les phases suivantes seront branchées ici au fur et à mesure.
+Point d'entrée principal — Phase 2 : Signal Engine branché.
 """
 from __future__ import annotations
 
@@ -17,6 +16,8 @@ from database.database import Database
 from telegram_module.telegram_client import telegram_client
 from telegram_module.group_manager import GroupManager
 from telegram_module.message_listener import MessageListener
+from signal_engine.signal_manager import SignalManager
+from signal_engine.signal_models import ParsedSignal, Modification
 
 
 class TelegramMT5Copier:
@@ -26,21 +27,19 @@ class TelegramMT5Copier:
         self.db: Optional[Database] = None
         self.group_manager: Optional[GroupManager] = None
         self.listener: Optional[MessageListener] = None
+        self.signal_manager: Optional[SignalManager] = None
         self._shutdown_event = asyncio.Event()
 
     async def start(self) -> None:
         logger.info("=" * 60)
-        logger.info("TELEGRAM TO MT5 COPIER PRO — Démarrage")
+        logger.info("TELEGRAM TO MT5 COPIER PRO — Démarrage (Phase 2)")
         logger.info("Mode simulation : {}", settings.mode_simulation)
-        logger.info("Mode démo      : {}", settings.mode_demo)
-        logger.info("Symbole        : {}", settings.symbol)
-        logger.info("Lot fixe       : {}", settings.fixed_lot)
+        logger.info("Symbole         : {}", settings.symbol)
         logger.info("=" * 60)
 
         # 1. Base de données
         self.db = Database()
         await self.db.connect()
-        logger.info("Base de données connectée : {}", settings.db_path)
 
         # 2. Connexion Telegram
         if not await telegram_client.connect():
@@ -50,22 +49,21 @@ class TelegramMT5Copier:
 
         # 3. Gestionnaire de groupes
         self.group_manager = GroupManager(self.db)
-        monitored = await self.group_manager.sync_monitored_groups()
-        if not monitored:
-            logger.warning(
-                "Aucun groupe surveillé. Utilisez le dashboard (Phase 7) "
-                "ou ajoutez des groupes manuellement via GroupManager.add_group(chat_id)"
-            )
+        await self.group_manager.sync_monitored_groups()
 
-        # 4. Listener
+        # 4. Signal Manager
+        self.signal_manager = SignalManager(self.db, confidence_threshold=0.6)
+        self.signal_manager.on_signal(self._on_signal_detected)
+        self.signal_manager.on_modification(self._on_modification_detected)
+
+        # 5. Listener branché sur SignalManager
         self.listener = MessageListener(self.db)
-        self.listener.register_callback(self._on_message)
+        self.listener.register_callback(self.signal_manager.handle_message)
         await self.listener.start()
 
-        logger.info("✅ Phase 1 opérationnelle — écoute active")
+        logger.info("✅ Phase 2 opérationnelle — détection de signaux active")
         logger.info("Appuyer sur Ctrl+C pour arrêter proprement")
 
-        # 5. Boucle principale
         try:
             await self._shutdown_event.wait()
         except asyncio.CancelledError:
@@ -73,13 +71,26 @@ class TelegramMT5Copier:
         finally:
             await self.stop()
 
-    async def _on_message(self, payload: dict) -> None:
-        """
-        Point d'entrée pour le signal_engine (Phase 2).
-        Pour l'instant, on logue simplement.
-        """
-        logger.debug("→ Signal engine recevra : chat={} msg={}",
-                     payload["chat_id"], payload["message_id"])
+    async def _on_signal_detected(self, signal: ParsedSignal) -> None:
+        """Callback quand un signal est détecté. Phase 4 branchera MT5 ici."""
+        logger.info(
+            "🎯 SIGNAL → {} {} @ {} SL={} TPs={} [{}]",
+            signal.direction.value,
+            signal.symbol,
+            signal.effective_entry(),
+            signal.stop_loss,
+            signal.take_profits,
+            signal.parser_name,
+        )
+        # TODO Phase 4 : exécution MT5
+
+    async def _on_modification_detected(self, mod: Modification, signal_id: int) -> None:
+        """Callback quand une modification est détectée. Phase 5 branchera MT5 ici."""
+        logger.info(
+            "🔧 MODIFICATION → type={} value={} signal_id={}",
+            mod.mod_type.value, mod.new_value, signal_id,
+        )
+        # TODO Phase 5 : application sur MT5
 
     async def stop(self) -> None:
         logger.info("Arrêt en cours...")
@@ -88,7 +99,7 @@ class TelegramMT5Copier:
         await telegram_client.disconnect()
         if self.db:
             await self.db.close()
-        logger.info("Arrêt terminé. Au revoir.")
+        logger.info("Arrêt terminé.")
 
     def request_shutdown(self) -> None:
         self._shutdown_event.set()
@@ -99,19 +110,16 @@ async def main_async() -> None:
     app = TelegramMT5Copier()
 
     loop = asyncio.get_running_loop()
-
-    # Gestion propre de Ctrl+C / SIGTERM
     for sig in (os_signal.SIGINT, os_signal.SIGTERM):
         try:
             loop.add_signal_handler(sig, app.request_shutdown)
         except NotImplementedError:
-            # Windows ne supporte pas add_signal_handler
             pass
 
     try:
         await app.start()
     except KeyboardInterrupt:
-        logger.info("Interruption clavier détectée")
+        logger.info("Interruption clavier")
         await app.stop()
     except Exception as e:
         logger.exception("Erreur fatale : {}", e)
